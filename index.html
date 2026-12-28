@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Forellen-Index Pro</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #0b1120;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: #10b981;
+      cursor: pointer;
+      border: 2px solid #ecfdf5;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-14">
+  <div class="max-w-lg mx-auto px-4 pt-5 space-y-4">
+
+    <!-- Header -->
+    <header class="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div>
+        <h1 class="text-xl font-bold text-emerald-400">🎣 Forellen-Index</h1>
+        <p class="text-xs text-slate-400">Beißzeit, Luftdruck-Trend, Köderfarbe & Statistik</p>
+      </div>
+      <span id="statusBadge" class="text-[11px] px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 border border-slate-700">
+        Bereit
+      </span>
+    </header>
+
+    <!-- Ortsuche & GPS -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">
+        Ort wählen
+      </label>
+      <div class="flex gap-2">
+        <input
+          id="cityInput"
+          type="text"
+          placeholder="z. B. Ringkøbing, Herford, Tramatza..."
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+        />
+        <button
+          id="searchBtn"
+          class="bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-semibold px-4 py-2.5 rounded-xl text-sm transition"
+        >
+          Suchen
+        </button>
+      </div>
+
+      <div id="searchResults" class="hidden space-y-1.5 max-h-48 overflow-y-auto pt-1"></div>
+
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button id="gpsBtn" class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium py-2 px-3 rounded-lg text-emerald-300 transition">
+          📍 Mein GPS-Standort
+        </button>
+        <button onclick="loadLocation(56.0905, 8.2441, 'Ringkøbing, Dänemark')" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs py-2 px-3 rounded-lg text-slate-200 transition">
+          Ringkøbing (DK)
+        </button>
+        <button onclick="loadLocation(52.1146, 8.6736, 'Herford, Deutschland')" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs py-2 px-3 rounded-lg text-slate-200 transition">
+          Herford (DE)
+        </button>
+      </div>
+
+      <p id="locationName" class="text-xs text-emerald-400 font-medium hidden"></p>
+      <p id="errorBox" class="text-xs text-rose-400 hidden"></p>
+    </section>
+
+    <!-- Live-Wetterdaten -->
+    <section class="grid grid-cols-3 gap-2.5">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+        <div class="text-[11px] text-slate-400">Lufttemp.</div>
+        <div id="airTempVal" class="text-lg font-bold text-white mt-0.5">-- °C</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+        <div class="text-[11px] text-slate-400">Luftdruck</div>
+        <div id="pressureVal" class="text-lg font-bold text-white mt-0.5">-- hPa</div>
+        <div id="pressureTrendVal" class="text-[10px] text-slate-400 mt-0.5">Trend: --</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 text-center">
+        <div class="text-[11px] text-slate-400">Wind</div>
+        <div id="windVal" class="text-lg font-bold text-white mt-0.5">-- km/h</div>
+      </div>
+    </section>
+
+    <!-- Luftdruck-Historie (6h Diagramm) -->
+    <section id="pressureChartCard" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2 hidden">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Luftdruck-Verlauf (letzte 6 h)</h2>
+        <span id="pressureMinMax" class="text-[11px] text-slate-400">--</span>
+      </div>
+      <div id="pressureChart" class="flex items-end justify-between gap-1.5 h-24 pt-2 px-1"></div>
+      <div id="pressureLabels" class="flex justify-between text-[10px] text-slate-500 px-1"></div>
+    </section>
+
+    <!-- Wassertemperatur, Gewässer & Trübung -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-4">
+      <div>
+        <div class="flex justify-between items-center mb-2">
+          <label for="waterTempRange" class="text-sm font-semibold text-slate-200">
+            Gemessene Wassertemperatur
+          </label>
+          <span id="waterTempDisplay" class="text-base font-bold text-emerald-400">12.0 °C</span>
+        </div>
+        <input id="waterTempRange" type="range" min="0" max="26" step="0.5" value="12" class="w-full accent-emerald-500 h-2 bg-slate-800 rounded-lg" />
+        <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+          <span>0 °C (Eiskalt)</span>
+          <span>12–15 °C (Ideal)</span>
+          <span>26 °C (Warm)</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label for="waterType" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Gewässertyp
+          </label>
+          <select id="waterType" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+            <option value="pond">Forellenteich (Put &amp; Take)</option>
+            <option value="lake">Natursee / Stausee</option>
+            <option value="river">Fließgewässer / Bach</option>
+          </select>
+        </div>
+        <div>
+          <label for="clarity" class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+            Wassertrübung
+          </label>
+          <select id="clarity" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500">
+            <option value="clear">Klar (hohe Sichtweite)</option>
+            <option value="stained">Leicht trüb / angetrübt</option>
+            <option value="murky">Stark trüb / milchig</option>
+          </select>
+        </div>
+      </div>
+    </section>
+
+    <!-- Beiß-Index Ergebnis -->
+    <section class="bg-gradient-to-br from-slate-900 to-slate-950 border border-slate-700 rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Beiß-Index</div>
+          <div id="scoreLabel" class="text-lg font-bold text-emerald-400 mt-0.5">Gute Bedingungen</div>
+        </div>
+        <div class="w-16 h-16 rounded-full border-4 border-emerald-500 flex items-center justify-center bg-slate-900">
+          <span id="scoreValue" class="text-2xl font-extrabold text-white">--</span>
+        </div>
+      </div>
+
+      <div class="w-full bg-slate-800 h-2.5 rounded-full overflow-hidden">
+        <div id="scoreBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+      </div>
+
+      <div class="space-y-2.5 pt-2 border-t border-slate-800 text-sm">
+        <div>
+          <span class="text-emerald-400 font-semibold">Verhalten &amp; Tiefe:</span>
+          <p id="behaviorText" class="text-slate-300 text-xs mt-0.5 leading-relaxed">
+            Lade einen Ort oder stelle die Wassertemperatur ein, um eine Auswertung zu erhalten.
+          </p>
+        </div>
+        <div>
+          <span class="text-emerald-400 font-semibold">Köder &amp; Führung:</span>
+          <p id="baitText" class="text-slate-300 text-xs mt-0.5 leading-relaxed">--</p>
+        </div>
+        <div>
+          <span class="text-emerald-400 font-semibold">Farbempfehlung (Trübung):</span>
+          <div id="colorSwatches" class="flex flex-wrap gap-1.5 mt-1"></div>
+          <p id="colorText" class="text-slate-300 text-xs mt-1 leading-relaxed">--</p>
+        </div>
+        <div>
+          <span class="text-emerald-400 font-semibold">Gewässer-Tipp:</span>
+          <p id="tipText" class="text-slate-300 text-xs mt-0.5 leading-relaxed">--</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Fang-Statistik -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+      <h2 class="text-sm font-bold text-slate-200">📊 Deine Fang-Statistik</h2>
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400">Einträge</div>
+          <div id="statCount" class="text-base font-bold text-white">0</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400">Ø Beiß-Index</div>
+          <div id="statAvgScore" class="text-base font-bold text-emerald-400">--</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+          <div class="text-[10px] text-slate-400">Ø Wassertemp.</div>
+          <div id="statAvgWater" class="text-base font-bold text-sky-400">--</div>
+        </div>
+      </div>
+      <div id="statTopLoc" class="text-xs text-slate-400 pt-0.5">Häufigster Ort: --</div>
+    </section>
+
+    <!-- Fang-Tagebuch -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-200">📓 Lokales Fang-Tagebuch</h2>
+        <button id="clearLogsBtn" class="text-[11px] text-slate-500 hover:text-rose-400 transition">Alle löschen</button>
+      </div>
+      <div class="flex gap-2">
+        <input
+          id="noteInput"
+          type="text"
+          placeholder="Notiz (z. B. 3 Forellen, Spoon gelb/schwarz)"
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+        />
+        <button id="saveLogBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition">
+          Speichern
+        </button>
+      </div>
+      <div id="logList" class="space-y-2 pt-1 max-h-60 overflow-y-auto"></div>
+    </section>
+
+  </div>
+
+  <script>
+    const state = {
+      location: 'Noch kein Ort gewählt',
+      airTemp: null,
+      pressure: null,
+      pressureTrend: 0,
+      pressureHistory: [],
+      pressureTimes: [],
+      wind: null,
+      cloudCover: null,
+      waterTemp: 12,
+      waterType: 'pond',
+      clarity: 'clear'
+    };
+
+    const el = {
+      cityInput: document.getElementById('cityInput'),
+      searchBtn: document.getElementById('searchBtn'),
+      searchResults: document.getElementById('searchResults'),
+      gpsBtn: document.getElementById('gpsBtn'),
+      locationName: document.getElementById('locationName'),
+      errorBox: document.getElementById('errorBox'),
+      statusBadge: document.getElementById('statusBadge'),
+      airTempVal: document.getElementById('airTempVal'),
+      pressureVal: document.getElementById('pressureVal'),
+      pressureTrendVal: document.getElementById('pressureTrendVal'),
+      windVal: document.getElementById('windVal'),
+      pressureChartCard: document.getElementById('pressureChartCard'),
+      pressureChart: document.getElementById('pressureChart'),
+      pressureLabels: document.getElementById('pressureLabels'),
+      pressureMinMax: document.getElementById('pressureMinMax'),
+      waterTempRange: document.getElementById('waterTempRange'),
+      waterTempDisplay: document.getElementById('waterTempDisplay'),
+      waterType: document.getElementById('waterType'),
+      clarity: document.getElementById('clarity'),
+      scoreValue: document.getElementById('scoreValue'),
+      scoreLabel: document.getElementById('scoreLabel'),
+      scoreBar: document.getElementById('scoreBar'),
+      behaviorText: document.getElementById('behaviorText'),
+      baitText: document.getElementById('baitText'),
+      colorSwatches: document.getElementById('colorSwatches'),
+      colorText: document.getElementById('colorText'),
+      tipText: document.getElementById('tipText'),
+      statCount: document.getElementById('statCount'),
+      statAvgScore: document.getElementById('statAvgScore'),
+      statAvgWater: document.getElementById('statAvgWater'),
+      statTopLoc: document.getElementById('statTopLoc'),
+      noteInput: document.getElementById('noteInput'),
+      saveLogBtn: document.getElementById('saveLogBtn'),
+      clearLogsBtn: document.getElementById('clearLogsBtn'),
+      logList: document.getElementById('logList')
+    };
+
+    function showError(msg) {
+      el.errorBox.textContent = msg;
+      el.errorBox.classList.remove('hidden');
+      el.statusBadge.textContent = 'Fehler';
+    }
+
+    function clearError() {
+      el.errorBox.classList.add('hidden');
+    }
+
+    async function searchCity() {
+      const q = el.cityInput.value.trim();
+      if (!q) return;
+      clearError();
+      el.statusBadge.textContent = 'Suche...';
+      el.searchResults.innerHTML = '';
+      el.searchResults.classList.add('hidden');
+
+      try {
+        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=de&format=json`);
+        const data = await res.json();
+        if (!data.results || data.results.length === 0) {
+          showError(`Kein Ort für "${q}" gefunden.`);
+          return;
+        }
+        el.searchResults.classList.remove('hidden');
+        data.results.forEach(item => {
+          const btn = document.createElement('button');
+          const region = [item.admin1, item.country].filter(Boolean).join(', ');
+          btn.className = 'w-full text-left bg-slate-950 hover:bg-slate-800 border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 transition';
+          btn.innerHTML = `<span class="font-semibold text-white">${item.name}</span> <span class="text-slate-400">(${region})</span>`;
+          btn.onclick = () => {
+            el.searchResults.classList.add('hidden');
+            loadLocation(item.latitude, item.longitude, `${item.name}${item.country ? ', ' + item.country : ''}`);
+          };
+          el.searchResults.appendChild(btn);
+        });
+        el.statusBadge.textContent = 'Ort wählen';
+      } catch (err) {
+        showError('Ortsuche fehlgeschlagen. Prüfe deine Internetverbindung.');
+      }
+    }
+
+    async function loadLocation(lat, lon, label) {
+      clearError();
+      el.statusBadge.textContent = 'Lade Wetter...';
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,pressure_msl,wind_speed_10m,cloud_cover&hourly=pressure_msl&past_hours=6&forecast_hours=1&timezone=auto`;
+        const res = await fetch(url);
+        const data = await res.json();
+
+        const current = data.current;
+        const hourlyPressures = (data.hourly && data.hourly.pressure_msl) ? data.hourly.pressure_msl : [];
+        const hourlyTimes = (data.hourly && data.hourly.time) ? data.hourly.time : [];
+
+        // Letzte 6h + aktuell
+        const hist = hourlyPressures.slice(0, 7);
+        const times = hourlyTimes.slice(0, 7).map(t => t.slice(11, 16));
+        const oldPressure = hist.length > 0 ? hist[0] : current.pressure_msl;
+
+        state.location = label;
+        state.airTemp = current.temperature_2m;
+        state.pressure = current.pressure_msl;
+        state.pressureTrend = +(current.pressure_msl - oldPressure).toFixed(1);
+        state.pressureHistory = hist;
+        state.pressureTimes = times;
+        state.wind = current.wind_speed_10m;
+        state.cloudCover = current.cloud_cover;
+
+        el.locationName.textContent = `Aktiv: ${label}`;
+        el.locationName.classList.remove('hidden');
+        el.airTempVal.textContent = `${state.airTemp.toFixed(1)} °C`;
+        el.pressureVal.textContent = `${Math.round(state.pressure)} hPa`;
+        el.windVal.textContent = `${Math.round(state.wind)} km/h`;
+
+        let trendLabel = 'stabil';
+        if (state.pressureTrend <= -2) trendLabel = `fallend (${state.pressureTrend})`;
+        else if (state.pressureTrend >= 2) trendLabel = `steigend (+${state.pressureTrend})`;
+        else trendLabel = `stabil (${state.pressureTrend >= 0 ? '+' : ''}${state.pressureTrend})`;
+        el.pressureTrendVal.textContent = `6h: ${trendLabel}`;
+
+        renderPressureChart();
+        el.statusBadge.textContent = 'Live';
+        calculateIndex();
+      } catch (err) {
+        showError('Wetterdaten konnten nicht geladen werden.');
+      }
+    }
+
+    function renderPressureChart() {
+      const hist = state.pressureHistory;
+      if (!hist || hist.length < 2) {
+        el.pressureChartCard.classList.add('hidden');
+        return;
+      }
+      el.pressureChartCard.classList.remove('hidden');
+      const min = Math.min(...hist);
+      const max = Math.max(...hist);
+      const range = Math.max(2, max - min);
+      el.pressureMinMax.textContent = `Min ${min.toFixed(1)} / Max ${max.toFixed(1)} hPa`;
+
+      el.pressureChart.innerHTML = hist.map((val, i) => {
+        const pct = Math.round(((val - min) / range) * 65) + 25;
+        const isLast = i === hist.length - 1;
+        const barColor = isLast
+          ? (state.pressureTrend <= -1 ? 'bg-amber-400' : state.pressureTrend >= 1 ? 'bg-sky-400' : 'bg-emerald-400')
+          : 'bg-slate-600';
+        return `
+          <div class="flex-1 flex flex-col items-center justify-end h-full">
+            <span class="text-[9px] text-slate-300 mb-0.5">${Math.round(val)}</span>
+            <div class="w-full rounded-t-md ${barColor} transition-all" style="height: ${pct}%"></div>
+          </div>
+        `;
+      }).join('');
+
+      el.pressureLabels.innerHTML = state.pressureTimes.map((t, i) => `
+        <span class="${i === state.pressureTimes.length - 1 ? 'text-emerald-400 font-semibold' : ''}">${t}</span>
+      `).join('');
+    }
+
+    function updateColorAdvice() {
+      const map = {
+        clear: {
+          swatches: [
+            { name: 'Natur / Silber', hex: '#cbd5e1' },
+            { name: 'Braun / Olive', hex: '#6b705c' },
+            { name: 'Schwarz', hex: '#1e293b' },
+            { name: 'Blau-Silber', hex: '#38bdf8' }
+          ],
+          text: 'Klares Wasser: Unauffällige, natürliche Dekore (Oliv, Braun, Silber/Blau, Schwarz) und feine Vorfächer wählen. Bei Sonne besonders vorsichtig fischen.'
+        },
+        stained: {
+          swatches: [
+            { name: 'Gold / Kupfer', hex: '#eab308' },
+            { name: 'Orange / Gold', hex: '#f97316' },
+            { name: 'Chartreuse', hex: '#a3e635' },
+            { name: 'Weiß / Pearl', hex: '#f8fafc' }
+          ],
+          text: 'Leicht trübes Wasser: Kontrastreiche, leicht auffällige Farben (Gold, Kupfer, Orange, Chartreuse) erzeugen gute Sichtbarkeit ohne zu verschrecken.'
+        },
+        murky: {
+          swatches: [
+            { name: 'Neon-Pink', hex: '#f43f5e' },
+            { name: 'Fluo-Gelb', hex: '#facc15' },
+            { name: 'Weiß', hex: '#ffffff' },
+            { name: 'Schwarz (Silhouette)', hex: '#0f172a' }
+          ],
+          text: 'Stark trübes Wasser: Starke Schockfarben (Neon-Pink, Fluo-Gelb, Weiß) oder dunkle Köder mit klarer Silhouette. Zusätzlich Druckwellen (Spinner/Wobbler) oder Lockstoff (Knoblauch-Paste) nutzen.'
+        }
+      };
+
+      const info = map[state.clarity] || map.clear;
+      el.colorSwatches.innerHTML = info.swatches.map(s => `
+        <span class="inline-flex items-center gap-1.5 text-[11px] bg-slate-950 border border-slate-700 rounded-full px-2.5 py-0.5 text-slate-200">
+          <span class="w-2.5 h-2.5 rounded-full border border-slate-500" style="background:${s.hex}"></span>
+          ${s.name}
+        </span>
+      `).join('');
+      el.colorText.textContent = info.text;
+    }
+
+    function calculateIndex() {
+      let score = 50;
+      const wt = state.waterTemp;
+
+      if (wt >= 10 && wt <= 16) score += 28;
+      else if (wt >= 7 && wt < 10) score += 16;
+      else if (wt > 16 && wt <= 19) score += 10;
+      else if (wt >= 4 && wt < 7) score -= 5;
+      else if (wt < 4) score -= 22;
+      else score -= 28;
+
+      if (state.pressure !== null) {
+        if (state.pressure >= 1005 && state.pressure <= 1020) score += 12;
+        else if (state.pressure > 1020 && state.pressure <= 1028) score += 4;
+        else if (state.pressure > 1028) score -= 8;
+        else score -= 4;
+
+        if (state.pressureTrend >= -3 && state.pressureTrend <= -0.5) score += 8;
+        else if (state.pressureTrend < -4) score -= 10;
+        else if (state.pressureTrend > 3.5) score -= 5;
+      }
+
+      if (state.wind !== null) {
+        if (state.wind >= 5 && state.wind <= 18) score += 5;
+        else if (state.wind > 30) score -= 8;
+      }
+
+      score = Math.max(5, Math.min(100, Math.round(score)));
+      el.scoreValue.textContent = score;
+      el.scoreBar.style.width = `${score}%`;
+
+      if (score >= 78) {
+        el.scoreLabel.textContent = 'Top-Bedingungen!';
+        el.scoreLabel.className = 'text-lg font-bold text-emerald-400 mt-0.5';
+        el.scoreBar.className = 'h-full bg-emerald-500 transition-all duration-300';
+      } else if (score >= 55) {
+        el.scoreLabel.textContent = 'Gute Chancen';
+        el.scoreLabel.className = 'text-lg font-bold text-lime-400 mt-0.5';
+        el.scoreBar.className = 'h-full bg-lime-500 transition-all duration-300';
+      } else if (score >= 38) {
+        el.scoreLabel.textContent = 'Zäh / Geduld gefragt';
+        el.scoreLabel.className = 'text-lg font-bold text-amber-400 mt-0.5';
+        el.scoreBar.className = 'h-full bg-amber-500 transition-all duration-300';
+      } else {
+        el.scoreLabel.textContent = 'Schwierig';
+        el.scoreLabel.className = 'text-lg font-bold text-rose-400 mt-0.5';
+        el.scoreBar.className = 'h-full bg-rose-500 transition-all duration-300';
+      }
+
+      if (wt < 5) {
+        el.behaviorText.textContent = 'Stoffwechsel stark verlangsamt. Die Forellen stehen dicht am Grund in den tiefsten Bereichen und bewegen sich kaum.';
+        el.baitText.textContent = 'Sehr langsame Führung direkt über dem Grund. Auftreibende Standmontage (Bienenmade/Paste) oder kleine, langsam geführte Gummis (ultra-slow).';
+      } else if (wt < 10) {
+        el.behaviorText.textContent = 'Langsam anlaufende Aktivität. Oft im unteren Mittelwasser bis Grundnähe unterwegs, bei Sonne auch kurzzeitig flacher.';
+        el.baitText.textContent = 'Kleine Spoons (1,5–2,5 g) langsam eingekurbelt, feine Gummiköder am leichten Tungsten-Kopf oder geschleppte Bienenmade.';
+      } else if (wt <= 16) {
+        el.behaviorText.textContent = 'Wohlfühlbereich! Hohe Aktivität und ausgeprägte Fressphasen im gesamten Mittelwasser und oft dicht unter der Oberfläche.';
+        el.baitText.textContent = 'Aktive Suche mit Spoons, kleinen Wobblern, Spiro-Schleppmontage oder Naturköder. Ruhig Tempo und Farben variieren.';
+      } else if (wt <= 19) {
+        el.behaviorText.textContent = 'Wird zunehmend träge; Forellen suchen schattige, sauerstoffreichere Zonen (Zulauf, tiefere Rinnen, Windseite).';
+        el.baitText.textContent = 'Früh morgens oder abends aktiv fischen. Kompakte, unauffällige Köder und feine Vorfächer verwenden.';
+      } else {
+        el.behaviorText.textContent = 'Wärmestress und Sauerstoffmangel. Fische stehen passiv in tiefen Löchern oder direkt an Wasserzuläufen.';
+        el.baitText.textContent = 'Nur in den kühlen Morgenstunden gezielt an Zuläufen fischen. Lange Pausen einlegen und schonend vorgehen.';
+      }
+
+      if (state.waterType === 'pond') {
+        el.tipText.textContent = 'Forellenteich: Bei leichtem Wind die Windseite (aufgewühltes, sauerstoffreiches Wasser) und Ecken/Kanten absuchen. Höhe regelmäßig variieren.';
+      } else if (state.waterType === 'lake') {
+        el.tipText.textContent = 'Natursee: Kanten, Abbruchkanten und Krautfelder anwerfen. Bei stabilem/leicht fallendem Druck ziehen die Fische oft ufernah umher.';
+      } else {
+        el.tipText.textContent = 'Fließgewässer: Gumpen, Strömungskanten und unterspülte Ufer anwerfen. Forellen stehen fast immer mit dem Kopf gegen die Strömung.';
+      }
+
+      updateColorAdvice();
+    }
+
+    // Fang-Tagebuch & Statistik
+    function getLogs() {
+      try { return JSON.parse(localStorage.getItem('forellen_logs') || '[]'); }
+      catch { return []; }
+    }
+
+    function renderStats(logs) {
+      el.statCount.textContent = logs.length;
+      if (logs.length === 0) {
+        el.statAvgScore.textContent = '--';
+        el.statAvgWater.textContent = '--';
+        el.statTopLoc.textContent = 'Häufigster Ort: --';
+        return;
+      }
+
+      const validScores = logs.map(l => parseFloat(l.score)).filter(n => !isNaN(n));
+      const avgScore = validScores.length ? Math.round(validScores.reduce((a, b) => a + b, 0) / validScores.length) : '--';
+      const validWater = logs.map(l => parseFloat(l.waterTemp)).filter(n => !isNaN(n));
+      const avgWater = validWater.length ? `${(validWater.reduce((a, b) => a + b, 0) / validWater.length).toFixed(1)}°C` : '--';
+
+      const counts = {};
+      logs.forEach(l => {
+        if (l.location && l.location !== 'Noch kein Ort gewählt') {
+          counts[l.location] = (counts[l.location] || 0) + 1;
+        }
+      });
+      const topLoc = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+
+      el.statAvgScore.textContent = avgScore;
+      el.statAvgWater.textContent = avgWater;
+      el.statTopLoc.textContent = topLoc ? `Häufigster Ort: ${topLoc[0]} (${topLoc[1]}×)` : 'Häufigster Ort: --';
+    }
+
+    function renderLogs() {
+      const logs = getLogs();
+      renderStats(logs);
+
+      if (logs.length === 0) {
+        el.logList.innerHTML = '<p class="text-xs text-slate-500">Noch keine Einträge gespeichert.</p>';
+        return;
+      }
+      el.logList.innerHTML = logs.map((log, i) => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-2.5 flex justify-between items-start gap-2">
+          <div class="text-xs space-y-0.5">
+            <div class="font-semibold text-emerald-400">${log.location} <span class="text-slate-500 font-normal">• ${log.date}</span></div>
+            <div class="text-slate-300">Index: <b>${log.score}</b> | Wasser: ${log.waterTemp}°C | Luft: ${log.airTemp} | Druck: ${log.pressure}</div>
+            ${log.note ? `<div class="text-slate-400 italic">"${log.note}"</div>` : ''}
+          </div>
+          <button onclick="deleteLog(${i})" class="text-slate-500 hover:text-rose-400 text-xs px-1">✕</button>
+        </div>
+      `).join('');
+    }
+
+    window.deleteLog = function(index) {
+      const logs = getLogs();
+      logs.splice(index, 1);
+      localStorage.setItem('forellen_logs', JSON.stringify(logs));
+      renderLogs();
+    };
+
+    // Events
+    el.searchBtn.addEventListener('click', searchCity);
+    el.cityInput.addEventListener('keydown', e => { if (e.key === 'Enter') searchCity(); });
+
+    el.gpsBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        showError('GPS wird von diesem Browser nicht unterstützt.');
+        return;
+      }
+      el.statusBadge.textContent = 'GPS...';
+      navigator.geolocation.getCurrentPosition(
+        pos => loadLocation(pos.coords.latitude, pos.coords.longitude, 'Mein GPS-Standort'),
+        () => showError('GPS-Standort konnte nicht ermittelt werden. Nutze die Ortsuche.')
+      );
+    });
+
+    el.waterTempRange.addEventListener('input', e => {
+      state.waterTemp = parseFloat(e.target.value);
+      el.waterTempDisplay.textContent = `${state.waterTemp.toFixed(1)} °C`;
+      calculateIndex();
+    });
+
+    el.waterType.addEventListener('change', e => {
+      state.waterType = e.target.value;
+      calculateIndex();
+    });
+
+    el.clarity.addEventListener('change', e => {
+      state.clarity = e.target.value;
+      updateColorAdvice();
+    });
+
+    el.saveLogBtn.addEventListener('click', () => {
+      const logs = getLogs();
+      logs.unshift({
+        date: new Date().toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+        location: state.location,
+        score: el.scoreValue.textContent,
+        waterTemp: state.waterTemp.toFixed(1),
+        airTemp: state.airTemp !== null ? `${state.airTemp.toFixed(1)}°C` : '--',
+        pressure: state.pressure !== null ? `${Math.round(state.pressure)} hPa` : '--',
+        note: el.noteInput.value.trim()
+      });
+      localStorage.setItem('forellen_logs', JSON.stringify(logs));
+      el.noteInput.value = '';
+      renderLogs();
+    });
+
+    el.clearLogsBtn.addEventListener('click', () => {
+      if (confirm('Alle gespeicherten Einträge im Tagebuch wirklich löschen?')) {
+        localStorage.removeItem('forellen_logs');
+        renderLogs();
+      }
+    });
+
+    // Start
+    calculateIndex();
+    renderLogs();
+  </script>
+</body>
+</html>
